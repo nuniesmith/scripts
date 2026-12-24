@@ -11,7 +11,7 @@ archives to S3; on Saturdays it archives the photos and Nextcloud files first.
 | 03:20 | `backup-freddy-tier1` | freddy's databases and config, read locally |
 | 04:10 | `backup-sullivan-tier1` | sullivan's, over ssh |
 | 05:45 | `offsite-s3` | uploads `~/backups` to S3 |
-| Sat 22:00 | `archive-tier2` | photos and Nextcloud files into `~/backups/tier2` |
+| Sat 22:00 | `archive-tier2` | photos, Immich uploads and Nextcloud files into `~/backups/tier2` |
 | Sun | `verify-*` | restore rehearsals |
 
 **freddy's own archives sit beside the data they protect until they reach S3.**
@@ -62,7 +62,7 @@ Tier 1 is the ~350 MB that costs the most **per byte** to lose. It is explicitly
 | tier | what | size | covered |
 |---|---|---|---|
 | 1 | databases + config + curated metadata + LifeOS uploads | ~350 MB | **yes** |
-| 2 | Nextcloud files, PhotoPrism originals | ~158 GB | **no** |
+| 2 | Nextcloud files, photo originals, Immich uploads | ~158 GB | **no** |
 | 3 | audiobook/ebook library | ~80 GB | no — re-downloadable, that is what shelfmark is for |
 
 Anyone reading a green tick from this job should know tier 2 is still
@@ -163,6 +163,8 @@ check that lies about the archive is worse than no check.
 ## Two outages this work uncovered
 
 ### PhotoPrism has been down since roughly 2026-08-25
+
+**Replaced by Immich in December 2026.** Kept for the lesson.
 
 **Resolved 2026-09-23 (freddy#15).** The password diagnosis below was a red
 herring: this PhotoPrism build supports only SQLite and MariaDB

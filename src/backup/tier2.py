@@ -84,6 +84,15 @@ SOURCES = {
         # from the originals. Only the originals are irreplaceable.
         exclude=(),
     ),
+    "immich": Source(
+        name="immich",
+        volume="freddy_immich_data",
+        root=".",
+        # Phone uploads. Immich makes the thumbnails and converted videos again
+        # from them, and its database is in tier 1. The photos it shows from
+        # PhotoPrism's time are the `photos` source above.
+        exclude=("thumbs", "encoded-video", "backups"),
+    ),
     "nextcloud": Source(
         name="nextcloud",
         volume="freddy_nextcloud_data",
