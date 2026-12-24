@@ -60,7 +60,7 @@ set -euo pipefail
 # ─────────────────────────────────────────────
 # Shared fleet registry
 # ─────────────────────────────────────────────
-REPO_RAW="https://raw.githubusercontent.com/nuniesmith/scripts/main/scripts/smb"
+REPO_RAW="https://raw.githubusercontent.com/nuniesmith/scripts/main/src/smb"
 _LIB="$(dirname "${BASH_SOURCE[0]}")/smb-fleet.sh"
 
 if [[ -f "$_LIB" ]]; then

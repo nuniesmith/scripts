@@ -1,0 +1,11 @@
+[Unit]
+Description=Archive photos and Nextcloud files (tier 2)
+Documentation=https://github.com/nuniesmith/scripts/blob/main/src/backup/README.md
+OnFailure=notify-failure@%n.service
+
+[Service]
+Type=oneshot
+ExecStart=%h/github/scripts/src/backup/tier2.py archive --source photos
+ExecStart=%h/github/scripts/src/backup/tier2.py archive --source nextcloud
+Nice=10
+IOSchedulingClass=idle

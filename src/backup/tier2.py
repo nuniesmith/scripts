@@ -48,6 +48,7 @@ import gzip
 import hashlib
 import os
 import shlex
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -56,6 +57,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 DEST = Path(os.environ.get("TIER2_DEST", str(Path.home() / "backups" / "tier2")))
+# freddy holds both sources. On freddy itself nothing is reached over ssh.
+LOCAL = socket.gethostname().split(".")[0] == "freddy" and "TIER2_HOST" not in os.environ
 HOST = os.environ.get("TIER2_HOST", "freddy-claude")
 
 # A chunk over this size is split by descending one directory level. 4GiB keeps
@@ -97,13 +100,24 @@ SOURCES = {
 }
 
 
+class ChunkFailed(Exception):
+    """One chunk could not be archived. The others still are."""
+
+
 def run(cmd: list[str], **kw) -> subprocess.CompletedProcess:
     return subprocess.run(cmd, check=False, **kw)
 
 
+def on_source(script: str) -> list[str]:
+    """The command that runs a shell script on the host holding the sources."""
+    if LOCAL:
+        return ["bash", "-c", script]
+    return ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", HOST, script]
+
+
 def remote(script: str, capture: bool = True) -> subprocess.CompletedProcess:
     return run(
-        ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", HOST, script],
+        on_source(script),
         capture_output=capture,
         text=capture,
     )
@@ -111,8 +125,11 @@ def remote(script: str, capture: bool = True) -> subprocess.CompletedProcess:
 
 def in_volume(src: Source, shell: str) -> str:
     """Run a shell snippet inside a throwaway container with the volume mounted ro."""
+    # Over ssh the login is a sudoer without a password; the local user is in
+    # the docker group, and a timer has nobody to type one.
+    docker = "docker" if LOCAL else "sudo docker"
     return (
-        f"sudo docker run --rm -v {shlex.quote(src.volume)}:/s:ro alpine "
+        f"{docker} run --rm -v {shlex.quote(src.volume)}:/s:ro alpine "
         f"sh -c {shlex.quote(shell)}"
     )
 
@@ -302,7 +319,7 @@ def archive_chunk(src: Source, chunk: str, size: int, dry: bool) -> str | None:
     t0 = time.time()
     with open(part, "wb") as fh:
         p = subprocess.Popen(
-            ["ssh", "-o", "BatchMode=yes", HOST, in_volume(src, inner)],
+            on_source(in_volume(src, inner)),
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
         )
@@ -317,8 +334,7 @@ def archive_chunk(src: Source, chunk: str, size: int, dry: bool) -> str | None:
     # stream -- which is exactly how a half-fetched archive gets kept.
     if p.returncode != 0 or z.returncode != 0:
         part.unlink(missing_ok=True)
-        print(f"    FAILED (ssh={p.returncode} zstd={z.returncode}) {err.strip()[:200]}")
-        return None
+        raise ChunkFailed(f"source={p.returncode} zstd={z.returncode} {err.strip()[:200]}")
 
     h = hashlib.sha256()
     with open(part, "rb") as fh:
@@ -333,8 +349,7 @@ def archive_chunk(src: Source, chunk: str, size: int, dry: bool) -> str | None:
     )
     if listing.returncode != 0:
         part.unlink(missing_ok=True)
-        print("    FAILED: archive is not readable back")
-        return None
+        raise ChunkFailed("archive is not readable back")
 
     entries: list[tuple[str, int]] = []
     man = DEST / f"{name}.manifest.tsv.gz"
@@ -384,11 +399,18 @@ def cmd_archive(a):
     src = SOURCES[a.source]
     plan = chunk_plan(src)
     print(f"{src.name}: {len(plan)} chunks -> {DEST}\n")
-    made = 0
+    made = failed = 0
     for p, s in plan:
-        if archive_chunk(src, p, s, a.dry_run):
-            made += 1
+        try:
+            if archive_chunk(src, p, s, a.dry_run):
+                made += 1
+        except ChunkFailed as e:
+            print(f"    FAILED: {e}")
+            failed += 1
     print(f"\n{made} archive(s) written or updated")
+    # A timer reads only the exit status, so a missing chunk must show there.
+    if failed or not plan:
+        sys.exit(f"{failed} chunk(s) FAILED" if plan else f"nothing found in {src.volume}")
 
 
 def cmd_find(a):
