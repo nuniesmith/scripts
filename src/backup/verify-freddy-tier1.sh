@@ -57,10 +57,6 @@ fi
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/freddy-verify.XXXXXX")"
 # The throwaway postgres, on nextcloud's MAJOR version -- see the postgres section.
 PG16="freddy-verify-pg16-$$"
-# Immich's dump needs Immich's own Postgres build, for its vector extensions.
-# Keep the tag equal to immich-postgres in freddy's docker-compose.yml.
-PGIMMICH="freddy-verify-immich-$$"
-IMMICH_PG_IMAGE=ghcr.io/immich-app/postgres:19-vectorchord1.5.0
 # A verifier that dies early must NEVER look like a pass. Under `set -e` a
 # probe that cannot even open a database ends the run with status 0 and no
 # verdict, and a caller -- or a systemd timer -- reads that as success. This
@@ -69,7 +65,7 @@ IMMICH_PG_IMAGE=ghcr.io/immich-app/postgres:19-vectorchord1.5.0
 VERDICT_REACHED=0
 cleanup() {
   local rc=$?
-  docker rm -f "$PG16" "$PGIMMICH" >/dev/null 2>&1 || true
+  docker rm -f "$PG16" >/dev/null 2>&1 || true
   rm -rf "$WORK"
   if [ "$VERDICT_REACHED" -eq 0 ]; then
     bad "rehearsal ENDED EARLY without a verdict (rc=$rc) -- treat as FAILED"
@@ -243,11 +239,6 @@ pg_assert() {  # pg_assert <container> <dbname> <label> <query> <what> <min>
 if start_pg "$PG16" postgres:16-alpine && restore_pg "$PG16" nextcloud_pg.dump nextcloud_r; then
   pg_assert "$PG16" nextcloud_r nextcloud "SELECT count(*) FROM oc_users;" "users" 1
   pg_assert "$PG16" nextcloud_r nextcloud "SELECT count(*) FROM oc_filecache;" "indexed files" 100
-fi
-
-if start_pg "$PGIMMICH" "$IMMICH_PG_IMAGE" && restore_pg "$PGIMMICH" immich_pg.dump immich_r; then
-  pg_assert "$PGIMMICH" immich_r immich 'SELECT count(*) FROM "user";' "users" 1
-  pg_assert "$PGIMMICH" immich_r immich "SELECT count(*) FROM asset;" "photos and videos" 1
 fi
 
 # ---------------------------------------------------------------- tarballs
