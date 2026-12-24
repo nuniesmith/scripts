@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# Nightly snapshot of oryx's TIER 1 state: Immich's database and how the media
-# stack there is assembled.
+# Nightly snapshot of oryx's TIER 1 state:
 #
-# The database holds albums, faces and which upload is whose; without it the
-# files are an unsorted heap. The photos themselves are on sullivan (tier 2).
+#   immich_pg     albums, faces and which upload is whose; without it the files
+#                 are an unsorted heap. The photos are on sullivan (tier 2)
+#   parlour_pg    users, libraries, watch and listening progress
+#   emby_*        users, watch history and settings
+#   compose_media how the stack is assembled
 #
-# Emby and Parlour are not here yet: the household still uses sullivan's. Add
-# each one in the change that moves it for good.
+# Artwork and metadata downloads are not covered: they come back by themselves.
 #
 # PULL model and every artifact rule are shared with the freddy job -- see
 # lib.sh and README.md.
@@ -27,7 +28,7 @@ while [ $# -gt 0 ]; do
     --host) HOST="$2"; shift 2 ;;
     --keep) KEEP="$2"; shift 2 ;;
     --dry-run) DRY_RUN=1; shift ;;
-    -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -43,6 +44,12 @@ info "oryx tier-1 backup -> $DEST  (host=$HOST keep=$KEEP)"
 remote true || { fail "cannot reach $HOST over ssh"; exit 1; }
 
 run dump_pg immich-postgres immich immich immich_pg
+run dump_pg parlour-db parlour parlour parlour_pg
+run dump_sqlite media_emby_data data/library.db        emby_library
+run dump_sqlite media_emby_data data/users.db          emby_users
+run dump_sqlite media_emby_data data/authentication.db emby_authentication
+run dump_tree media_emby_data . emby_config \
+  './cache' './logs' './metadata' './transcoding-temp' '*.db' '*.db-shm' '*.db-wal'
 
 # Read through docker: .env is readable by the deploy user alone.
 run dump_tree /home/actions/media . compose_media './.git'

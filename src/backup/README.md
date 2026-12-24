@@ -10,7 +10,7 @@ archives to S3; on Saturdays it archives the photos and Nextcloud files first.
 |---|---|---|
 | 03:20 | `backup-freddy-tier1` | freddy's databases and config, read locally |
 | 04:10 | `backup-sullivan-tier1` | sullivan's, over ssh |
-| 04:50 | `backup-oryx-tier1` | oryx's: Immich's database and the compose files, over ssh |
+| 04:50 | `backup-oryx-tier1` | oryx's: Immich, Parlour and Emby, over ssh |
 | 05:45 | `offsite-s3` | uploads `~/backups` to S3 |
 | Sat 22:00 | `archive-tier2` | photos and Immich uploads from sullivan, and Nextcloud files, into `~/backups/tier2` |
 | Sun | `verify-*` | restore rehearsals |

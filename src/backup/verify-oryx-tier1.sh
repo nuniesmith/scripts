@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Restore rehearsal for an oryx tier-1 archive: Immich's dump must load into
-# Immich's own Postgres build and hold real photos. See verify-freddy-tier1.sh
-# for why every check demands content.
+# Restore rehearsal for an oryx tier-1 archive: the Immich and Parlour dumps must
+# load into the Postgres they came from, and every app must have its users and
+# content. See verify-freddy-tier1.sh for why every check demands content.
 #
 # Usage: verify-oryx-tier1.sh [ARCHIVE]   (default: newest, which must also be
 #                                          recent)
@@ -11,8 +11,8 @@ set -euo pipefail
 DEST="${BACKUP_DEST:-$HOME/backups/oryx}"
 MAX_AGE_HOURS="${VERIFY_MAX_AGE_HOURS:-36}"
 # Keep the tag equal to immich-postgres in oryx's docker-compose.yml.
-IMAGE=ghcr.io/immich-app/postgres:19-vectorchord1.5.0
-PG="oryx-verify-immich-$$"
+IMMICH_IMAGE=ghcr.io/immich-app/postgres:19-vectorchord1.5.0
+PG="oryx-verify-$$"
 
 FAIL=0
 ok()  { echo "[PASS] $1"; }
@@ -41,15 +41,29 @@ else
   bad "compose_media holds no .env"
 fi
 
-docker run -d --name "$PG" -e POSTGRES_USER=immich -e POSTGRES_DB=immich \
-  -e POSTGRES_HOST_AUTH_METHOD=trust "$IMAGE" >/dev/null
-# Over TCP: during its first start the image answers on the socket alone.
-for _ in $(seq 60); do docker exec "$PG" pg_isready -q -h 127.0.0.1 -U immich && break; sleep 1; done
-docker exec -i "$PG" pg_restore -U immich -d immich --no-owner --no-acl --exit-on-error \
-  <"$WORK/immich_pg.dump" || bad "pg_restore failed"
-for check in 'users:"user"' 'photos and videos:asset'; do
-  n="$(docker exec "$PG" psql -U immich -d immich -tAc "SELECT count(*) FROM ${check#*:};" || echo 0)"
-  if [ "${n:-0}" -ge 1 ]; then ok "immich ${check%%:*}: $n"; else bad "immich has no ${check%%:*}"; fi
+rehearse_pg() {  # rehearse_pg APP IMAGE "LABEL:TABLE"...
+  local app="$1" image="$2" check n; shift 2
+  docker rm -fv "$PG" >/dev/null 2>&1 || true
+  docker run -d --name "$PG" -e POSTGRES_USER="$app" -e POSTGRES_DB="$app" \
+    -e POSTGRES_HOST_AUTH_METHOD=trust "$image" >/dev/null
+  # Over TCP: during its first start the image answers on the socket alone.
+  for _ in $(seq 60); do docker exec "$PG" pg_isready -q -h 127.0.0.1 -U "$app" && break; sleep 1; done
+  docker exec -i "$PG" pg_restore -U "$app" -d "$app" --no-owner --no-acl --exit-on-error \
+    <"$WORK/${app}_pg.dump" || bad "$app: pg_restore failed"
+  for check in "$@"; do
+    n="$(docker exec "$PG" psql -U "$app" -d "$app" -tAc "SELECT count(*) FROM ${check#*:};" || echo 0)"
+    if [ "${n:-0}" -ge 1 ]; then ok "$app ${check%%:*}: $n"; else bad "$app has no ${check%%:*}"; fi
+  done
+}
+rehearse_pg immich "$IMMICH_IMAGE" 'users:"user"' 'photos and videos:asset'
+rehearse_pg parlour postgres:17 'users:users' 'libraries:libraries'
+
+for check in 'emby_users:users:LocalUsersv2' 'emby_library:library items:MediaItems' 'emby_library:watch history:UserDatas'; do
+  IFS=: read -r file label table <<<"$check"
+  n="$(python3 -c "
+import sqlite3
+print(sqlite3.connect('file:$WORK/$file.sqlite?mode=ro', uri=True).execute('SELECT count(*) FROM $table').fetchone()[0])" || echo 0)"
+  if [ "${n:-0}" -ge 1 ]; then ok "emby $label: $n"; else bad "emby has no $label"; fi
 done
 
 [ "$FAIL" -eq 0 ] || { echo "REHEARSAL FAILED -- do not rely on this archive" >&2; exit 1; }

@@ -13,8 +13,6 @@
 #                            active torrent; losing BT_backup means re-checking
 #                            18TB against the array
 #   recyclarr YAML           the custom-format sync config
-#   parlour_pg               parlour's users, libraries and listening
-#                            progress (test instance alongside emby)
 #   compose + .env           how the whole stack is assembled
 #
 # 18TB of media is NOT covered and is not meant to be. It is re-acquirable.
@@ -38,7 +36,7 @@ while [ $# -gt 0 ]; do
     --host) HOST="$2"; shift 2 ;;
     --keep) KEEP="$2"; shift 2 ;;
     --dry-run) DRY_RUN=1; shift ;;
-    -h|--help) sed -n '2,23p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -67,7 +65,6 @@ run dump_sqlite sullivan_bazarr_data   db/bazarr.db   bazarr
 run dump_sqlite sullivan_mealie_data mealie.db     mealie
 run dump_sqlite sullivan_grocy_data  data/grocy.db grocy
 run dump_pg     wiki-postgres wikijs wiki wiki_pg
-run dump_pg     parlour-db    parlour parlour parlour_pg
 
 # --- config trees -------------------------------------------------------
 # qBittorrent's BT_backup holds the .fastresume for every active torrent.
