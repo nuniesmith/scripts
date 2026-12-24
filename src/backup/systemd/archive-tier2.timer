@@ -1,0 +1,10 @@
+[Unit]
+Description=Weekly archive of photos and Nextcloud files
+
+[Timer]
+OnCalendar=Sat *-*-* 22:00:00
+RandomizedDelaySec=30m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

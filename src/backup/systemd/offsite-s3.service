@@ -1,0 +1,14 @@
+[Unit]
+Description=Copy backup archives to S3
+Documentation=https://github.com/nuniesmith/scripts/blob/main/src/backup/README.md
+After=network-online.target
+Wants=network-online.target
+OnFailure=notify-failure@%n.service
+# Skipped, not failed, until the bucket exists (README, "freddy, the backup host").
+ConditionPathExists=%h/.config/homelab/offsite-s3.env
+
+[Service]
+Type=oneshot
+ExecStart=%h/github/scripts/src/backup/offsite-s3.sh
+Nice=10
+IOSchedulingClass=idle

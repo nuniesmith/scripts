@@ -28,7 +28,12 @@ run() { "$@" || FAILED=$((FAILED + 1)); }
 # For a source nothing relies on yet: its failure is reported, and the archive
 # still goes ahead without it. Everything else goes through `run`, fail-closed.
 best_effort() { "$@" || warn "best-effort source failed, archiving without it: $*"; }
-remote() { ssh -o BatchMode=yes -o ConnectTimeout=10 "$HOST" "$@"; }
+# On the host being backed up itself (freddy backs up freddy) there is nothing
+# to connect to: the same command runs in a local shell.
+remote() {
+  if [ "$HOST" = "$(hostname -s)" ]; then bash -c "$*"
+  else ssh -o BatchMode=yes -o ConnectTimeout=10 "$HOST" "$@"; fi
+}
 
 # A dump that fails must not leave a plausible-looking short file behind.
 # Every producer writes to .part and is promoted only once it has both exited

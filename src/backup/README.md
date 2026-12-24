@@ -1,5 +1,40 @@
 # Backups
 
+## freddy, the backup host
+
+Since 2026-12 the jobs run on **freddy** (they ran on oryx until it was wiped).
+Every night freddy archives its own databases and sullivan's, then copies the
+archives to S3; on Saturdays it archives the photos and Nextcloud files first.
+
+| when | unit | what |
+|---|---|---|
+| 03:20 | `backup-freddy-tier1` | freddy's databases and config, read locally |
+| 04:10 | `backup-sullivan-tier1` | sullivan's, over ssh |
+| 05:45 | `offsite-s3` | uploads `~/backups` to S3 |
+| Sat 22:00 | `archive-tier2` | photos and Nextcloud files into `~/backups/tier2` |
+| Sun | `verify-*` | restore rehearsals |
+
+**freddy's own archives sit beside the data they protect until they reach S3.**
+A dead disk takes both, so for freddy the S3 copy is the backup. Its key can
+add objects but not delete them, and the bucket keeps replaced versions, so a
+compromised freddy cannot erase what is already there.
+
+Set up S3 once:
+
+1. In AWS CloudShell, as an administrator: `bash offsite-s3-setup.sh BUCKET`
+   (paste the file in). It makes the bucket and the upload-only user.
+2. There, `aws iam create-access-key --user-name freddy-offsite`.
+3. On freddy: `aws configure --profile offsite`, then put `S3_BUCKET=BUCKET` in
+   `~/.config/homelab/offsite-s3.env`.
+4. `./offsite-s3.sh --dry-run`, then `systemctl --user start offsite-s3`.
+
+Until step 3 the unit is skipped, not failed. The archives hold the hosts'
+`.env` files, so whoever can read the bucket can read those secrets.
+
+To restore, use an administrator's credentials: freddy's key cannot download.
+`tier1/` opens at once; `tier2/archives/` needs a Deep Archive retrieval first
+(up to 12 hours, 48 for bulk). `tier2/index/` says which archive to ask for.
+
 ## What exists
 
 | script | what it does |

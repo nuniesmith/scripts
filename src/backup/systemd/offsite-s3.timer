@@ -1,0 +1,11 @@
+[Unit]
+Description=Nightly offsite copy of the backup archives
+
+[Timer]
+# After both tier-1 jobs (03:20 and 04:10, each up to 20 minutes late).
+OnCalendar=*-*-* 05:45:00
+RandomizedDelaySec=20m
+Persistent=true
+
+[Install]
+WantedBy=timers.target
