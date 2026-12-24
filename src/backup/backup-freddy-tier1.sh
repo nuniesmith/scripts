@@ -69,12 +69,10 @@ run dump_pg nextcloud-postgres nextcloud nextcloud nextcloud_pg
 best_effort dump_pg lifeos-db lifeos lifeos lifeos_pg
 best_effort dump_tree /srv/lifeos/data/uploads . lifeos_uploads
 
-# PhotoPrism runs on SQLite since freddy#15 -- it never supported postgres, which
-# is why that database had zero tables. index.db IS the live index now: every
-# album, label and face marker.
-run dump_sqlite freddy_photoprism_storage index.db photoprism_index
-run dump_tree freddy_photoprism_storage . photoprism_curated \
-  './cache' './sidecar' './backups' 'index.db*'
+# Immich replaced PhotoPrism in December 2026. The database holds albums, faces
+# and which upload is whose; without it the files are an unsorted heap. The
+# photos themselves are tier 2.
+run dump_pg immich-postgres immich immich immich_pg
 
 # absdatabase.sqlite is the point of this whole tier: it carries Kayla's
 # account AND her reading position in every book.
