@@ -3,8 +3,7 @@
 #
 # Same rule as the freddy rehearsal: ASSERT THE POSITIVE CAPABILITY. Every
 # check demands named, human-meaningful content -- real movies in radarr, real
-# indexers in prowlarr, real watch history in Plex, real .fastresume files for
-# qBittorrent. A check phrased as a prohibition is passed trivially by an empty
+# indexers in prowlarr, real .fastresume files for qBittorrent. A check phrased as a prohibition is passed trivially by an empty
 # database, which is how a hollow backup earns a green tick for months.
 #
 # Usage: verify-sullivan-tier1.sh [ARCHIVE]   (default: newest, which must
@@ -101,14 +100,6 @@ print(c.execute('PRAGMA integrity_check').fetchone()[0])" 2>&1 | tail -1 || true
   case "$integrity" in
     ok)
       ok "$label integrity: ok"; PASS=$((PASS + 1)) ;;
-    *"unknown tokenizer"*|*"no such module"*)
-      # Plex registers custom FTS tokenizers in its OWN SQLite build, so stock
-      # sqlite3 cannot walk its virtual tables. The page-level copy is still
-      # faithful -- `.backup` copies pages and never parses the schema -- and
-      # the row counts below still prove real content. Worth knowing at
-      # restore time: this database needs Plex's own `Plex SQLite` binary.
-      warn "$label integrity: not checkable by stock sqlite ($integrity)"
-      warn "$label restores with Plex's own 'Plex SQLite' binary, not sqlite3" ;;
     *)
       bad "$label integrity: $integrity"; FAIL=$((FAIL + 1)) ;;
   esac
@@ -131,11 +122,6 @@ sq sonarr.sqlite   "sonarr"   "SELECT count(*) FROM QualityProfiles" "quality pr
 sq lidarr.sqlite   "lidarr"   "SELECT count(*) FROM Artists"         "artists"          1
 sq prowlarr.sqlite "prowlarr" "SELECT count(*) FROM Indexers"        "indexers"         1
 sq bazarr.sqlite   "bazarr"   "SELECT count(*) FROM table_settings_languages" "languages" 1
-
-info "--- Plex"
-# Watch history is the thing nobody can rebuild and everybody notices.
-sq plex_library.sqlite "plex" "SELECT count(*) FROM metadata_items"         "library items" 100
-sq plex_library.sqlite "plex" "SELECT count(*) FROM metadata_item_settings" "watch state"   1
 
 info "--- other services"
 # Mealie and grocy are installed but UNUSED as of 2026-09-21: mealie has one
@@ -160,7 +146,6 @@ th qbittorrent_config.tar.gz   "qbittorrent" 'BT_backup/.*\.fastresume' 1
 th qbittorrent_config.tar.gz   "qbittorrent" 'qBittorrent\.conf'        1
 th recyclarr_config.tar.gz     "recyclarr"   'recyclarr\.yml'           1
 th prowlarr_definitions.tar.gz "prowlarr"    '\.yml'                    1
-th plex_prefs.tar.gz           "plex"        'Preferences\.xml'         1
 # The compose files: a backup of every database and none of these restores a
 # pile of data nobody can start.
 th compose_jordan.tar.gz       "compose"     'docker-compose\.ya?ml'    1

@@ -241,25 +241,24 @@ develop in a worktree (`git worktree add ../scripts-wt -b my-branch`); on
 `backup-sullivan-tier1.sh` / `verify-sullivan-tier1.sh`, same engine (`lib.sh`).
 First archive 290 MB; rehearsal 27 assertions, 0 failures.
 
-Sullivan's volumes are dominated by **cache** — `plex_data` alone is 86 GB of
-artwork and transcode metadata that regenerates itself. What actually hurts is
-small and buried inside those volumes:
+Sullivan's volumes are dominated by **cache** that regenerates itself. What
+actually hurts is small and buried inside those volumes:
 
 - `radarr/sonarr/lidarr.db` — indexers, quality profiles, custom formats and
   the library index. Months of tuning. (187 movies, 97 series, 72 artists.)
 - `prowlarr.db` + `Definitions/` — every indexer and its credentials.
 - **`qBittorrent/BT_backup`** — 238 `.fastresume` files. Without them a
   restore re-checks 18 TB against the array before seeding resumes.
-- `com.plexapp.plugins.library.db` — 13,999 items and 537 rows of watch
-  state. Unrecoverable, and the one users notice.
 - compose + `.env` from `/home/jordan/sullivan` and `/home/actions/sullivan`.
   A backup of every database and none of these restores a pile of data nobody
   can start.
 
-18 TB of media is **not** covered and is not meant to be. It is re-acquirable;
-a decade of watch history is not.
+18 TB of media is **not** covered and is not meant to be. It is re-acquirable.
 
 ### Plex needs Plex's own SQLite
+
+Plex and Dispatcharr were retired on 2026-12-24. Only archives from before then
+hold their data.
 
 Stock `sqlite3` cannot run `PRAGMA integrity_check` on Plex's database — it
 registers a custom FTS tokenizer (`collating`) in its own build, so an
