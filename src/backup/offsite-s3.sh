@@ -37,7 +37,7 @@ sync_up() {  # sync_up DIR PREFIX STORAGE_CLASS [aws options...]
 }
 
 FAILED=0
-for host in freddy sullivan; do
+for host in freddy sullivan oryx; do
   # An upload that succeeds because there is nothing new is not a backup.
   newest="$(find "$ROOT/$host" -name '*.tar.zst' -mmin "-$((MAX_AGE_HOURS * 60))" 2>/dev/null | sort | tail -1)"
   if [ -z "$newest" ]; then

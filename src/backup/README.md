@@ -3,15 +3,16 @@
 ## freddy, the backup host
 
 Since 2026-12 the jobs run on **freddy** (they ran on oryx until it was wiped).
-Every night freddy archives its own databases and sullivan's, then copies the
+Every night freddy archives its own databases, sullivan's and oryx's, then copies the
 archives to S3; on Saturdays it archives the photos and Nextcloud files first.
 
 | when | unit | what |
 |---|---|---|
 | 03:20 | `backup-freddy-tier1` | freddy's databases and config, read locally |
 | 04:10 | `backup-sullivan-tier1` | sullivan's, over ssh |
+| 04:50 | `backup-oryx-tier1` | oryx's: Immich, Parlour and Emby, over ssh |
 | 05:45 | `offsite-s3` | uploads `~/backups` to S3 |
-| Sat 22:00 | `archive-tier2` | photos, Immich uploads and Nextcloud files into `~/backups/tier2` |
+| Sat 22:00 | `archive-tier2` | photos and Immich uploads from sullivan, and Nextcloud files, into `~/backups/tier2` |
 | Sun | `verify-*` | restore rehearsals |
 
 **freddy's own archives sit beside the data they protect until they reach S3.**

@@ -69,11 +69,6 @@ run dump_pg nextcloud-postgres nextcloud nextcloud nextcloud_pg
 best_effort dump_pg lifeos-db lifeos lifeos lifeos_pg
 best_effort dump_tree /srv/lifeos/data/uploads . lifeos_uploads
 
-# Immich replaced PhotoPrism in December 2026. The database holds albums, faces
-# and which upload is whose; without it the files are an unsorted heap. The
-# photos themselves are tier 2.
-run dump_pg immich-postgres immich immich immich_pg
-
 # absdatabase.sqlite is the point of this whole tier: it carries Kayla's
 # account AND her reading position in every book.
 run dump_sqlite freddy_audiobookshelf_config absdatabase.sqlite   audiobookshelf

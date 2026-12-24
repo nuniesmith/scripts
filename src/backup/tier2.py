@@ -57,7 +57,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 DEST = Path(os.environ.get("TIER2_DEST", str(Path.home() / "backups" / "tier2")))
-# freddy holds both sources. On freddy itself nothing is reached over ssh.
+# freddy holds the sources without a `host`. On freddy itself those are read
+# directly, not over ssh.
 LOCAL = socket.gethostname().split(".")[0] == "freddy" and "TIER2_HOST" not in os.environ
 HOST = os.environ.get("TIER2_HOST", "freddy-claude")
 
@@ -73,21 +74,21 @@ class Source:
     volume: str
     root: str  # path inside the volume
     exclude: tuple[str, ...] = ()
+    host: str = ""  # another machine that holds it, reached over ssh
 
 
 SOURCES = {
     "photos": Source(
         name="photos",
-        volume="freddy_photos_originals",
+        volume="/mnt/media/photos",
         root="originals",
-        # `storage` beside it is PhotoPrism's cache and sidecars, which rebuild
-        # from the originals. Only the originals are irreplaceable.
-        exclude=(),
+        host="sullivan",
     ),
     "immich": Source(
         name="immich",
-        volume="freddy_immich_data",
-        root=".",
+        volume="/mnt/media/photos",
+        root="immich",
+        host="sullivan",
         # Phone uploads. Immich makes the thumbnails and converted videos again
         # from them, and its database is in tier 1. The photos it shows from
         # PhotoPrism's time are the `photos` source above.
@@ -117,16 +118,16 @@ def run(cmd: list[str], **kw) -> subprocess.CompletedProcess:
     return subprocess.run(cmd, check=False, **kw)
 
 
-def on_source(script: str) -> list[str]:
-    """The command that runs a shell script on the host holding the sources."""
-    if LOCAL:
+def on_source(src: Source, script: str) -> list[str]:
+    """The command that runs a shell script on the host holding the source."""
+    if LOCAL and not src.host:
         return ["bash", "-c", script]
-    return ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", HOST, script]
+    return ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", src.host or HOST, script]
 
 
-def remote(script: str, capture: bool = True) -> subprocess.CompletedProcess:
+def remote(src: Source, script: str, capture: bool = True) -> subprocess.CompletedProcess:
     return run(
-        on_source(script),
+        on_source(src, script),
         capture_output=capture,
         text=capture,
     )
@@ -134,9 +135,9 @@ def remote(script: str, capture: bool = True) -> subprocess.CompletedProcess:
 
 def in_volume(src: Source, shell: str) -> str:
     """Run a shell snippet inside a throwaway container with the volume mounted ro."""
-    # Over ssh the login is a sudoer without a password; the local user is in
-    # the docker group, and a timer has nobody to type one.
-    docker = "docker" if LOCAL else "sudo docker"
+    # The ssh login to freddy is a sudoer without a password; the local user and
+    # the one on sullivan are in the docker group.
+    docker = "docker" if LOCAL or src.host else "sudo docker"
     return (
         f"{docker} run --rm -v {shlex.quote(src.volume)}:/s:ro alpine "
         f"sh -c {shlex.quote(shell)}"
@@ -185,7 +186,7 @@ def chunk_plan(src: Source) -> list[tuple[str, int]]:
     # A chunk with no children at this depth cannot be split further and is
     # emitted whole however large -- `plan` shows that so it is visible.
     shell = f"cd /s/{src.root} 2>/dev/null && du -b -d 4 . 2>/dev/null"
-    r = remote(in_volume(src, shell))
+    r = remote(src, in_volume(src, shell))
     if r.returncode != 0:
         sys.exit(f"could not size {src.name}: {r.stderr.strip()[:200]}")
 
@@ -260,7 +261,7 @@ def fingerprint(src: Source, chunk: str) -> tuple[str, int]:
         f"cd /s/{src.root}/{flat} 2>/dev/null && "
         f"find . {maxdepth} -type f -exec stat -c '%n %s %Y' {{}} + 2>/dev/null | sort"
     )
-    r = remote(in_volume(src, shell))
+    r = remote(src, in_volume(src, shell))
     data = r.stdout or ""
     n = sum(1 for line in data.splitlines() if line.strip())
     return hashlib.sha256(data.encode()).hexdigest(), n
@@ -328,7 +329,7 @@ def archive_chunk(src: Source, chunk: str, size: int, dry: bool) -> str | None:
     t0 = time.time()
     with open(part, "wb") as fh:
         p = subprocess.Popen(
-            on_source(in_volume(src, inner)),
+            on_source(src, in_volume(src, inner)),
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
         )
