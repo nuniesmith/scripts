@@ -2,8 +2,7 @@
 # Nightly snapshot of sullivan's TIER 1 state: the service configuration that
 # defines how the media stack behaves.
 #
-# Sullivan's volumes are dominated by CACHE -- plex_data alone is 86GB, almost
-# all of it artwork and transcode metadata that regenerates itself. The part
+# Sullivan's volumes are dominated by cache that regenerates itself. The part
 # that would actually hurt is small and buried inside those volumes:
 #
 #   radarr/sonarr/lidarr.db  indexers, quality profiles, root folders, custom
@@ -13,15 +12,12 @@
 #   qBittorrent + BT_backup  client settings AND the resume data for every
 #                            active torrent; losing BT_backup means re-checking
 #                            18TB against the array
-#   plex library.db          watch history, playlists, collections, ratings --
-#                            unrecoverable, and the one users notice
 #   recyclarr YAML           the custom-format sync config
 #   parlour_pg               parlour's users, libraries and listening
 #                            progress (test instance alongside emby)
 #   compose + .env           how the whole stack is assembled
 #
-# 18TB of media is NOT covered and is not meant to be. It is re-acquirable;
-# a decade of watch history is not.
+# 18TB of media is NOT covered and is not meant to be. It is re-acquirable.
 #
 # PULL model and every artifact rule are shared with the freddy job -- see
 # lib.sh and README.md.
@@ -42,7 +38,7 @@ while [ $# -gt 0 ]; do
     --host) HOST="$2"; shift 2 ;;
     --keep) KEEP="$2"; shift 2 ;;
     --dry-run) DRY_RUN=1; shift ;;
-    -h|--help) sed -n '2,26p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,23p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -67,17 +63,6 @@ run dump_sqlite sullivan_lidarr_data   lidarr.db      lidarr
 run dump_sqlite sullivan_prowlarr_data prowlarr.db    prowlarr
 run dump_sqlite sullivan_bazarr_data   db/bazarr.db   bazarr
 
-# --- Plex ---------------------------------------------------------------
-# The library database carries watch history, playlists, collections and
-# ratings. Its 86GB volume is otherwise artwork and transcode cache, so this
-# takes the two things that matter and leaves the rest.
-PLEX_APP='Library/Application Support/Plex Media Server'
-run dump_sqlite sullivan_plex_data \
-  "$PLEX_APP/Plug-in Support/Databases/com.plexapp.plugins.library.db" plex_library
-run dump_tree sullivan_plex_data "$PLEX_APP" plex_prefs \
-  './Cache' './Logs' './Media' './Metadata' './Plug-in Support/Caches' \
-  './Plug-in Support/Databases' './Crash Reports' './Diagnostics' './Codecs'
-
 # --- other service databases --------------------------------------------
 run dump_sqlite sullivan_mealie_data mealie.db     mealie
 run dump_sqlite sullivan_grocy_data  data/grocy.db grocy
@@ -93,7 +78,6 @@ run dump_tree sullivan_qbittorrent_data qBittorrent qbittorrent_config \
 run dump_tree sullivan_recyclarr_data   . recyclarr_config './repositories' './logs' '*.log'
 run dump_tree sullivan_prowlarr_data    Definitions prowlarr_definitions
 run dump_tree sullivan_tdarr_server_data . tdarr_config './logs' './Tdarr/Logs' '*.log'
-run dump_tree sullivan_dispatcharr_data . dispatcharr_config './logs' '*.log'
 
 # --- how the stack is assembled -----------------------------------------
 # A backup of every database and none of the compose files restores a pile of
