@@ -69,7 +69,7 @@ class StartShareContainersTest(unittest.TestCase):
         def sleep(_):
             if self.containers:
                 next(steps, self.fail)()
-        with mock.patch.object(self.m.time, "sleep", sleep):
+        with mock.patch.object(self.m, "time", mock.Mock(sleep=sleep)):
             self.m.main()
 
     def test_starts_binds_and_volumes_that_failed(self):
@@ -112,7 +112,7 @@ class StartShareContainersTest(unittest.TestCase):
         self.container("not-on-the-share")
         self.container("neighbour")
         self.containers["neighbour"]["Mounts"] = [{"Type": "bind", "Source": str(self.share) + "-old/movies"}]
-        with mock.patch.object(self.m.time, "sleep", self.fail):
+        with mock.patch.object(self.m, "time", mock.Mock(sleep=self.fail)):
             self.m.main()
         self.assertEqual(self.events, [])
 
