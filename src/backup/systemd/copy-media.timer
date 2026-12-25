@@ -1,0 +1,11 @@
+[Unit]
+Description=Nightly copy of photos, ebooks and audiobooks
+
+[Timer]
+# After the other backups and before the daily updates at 09:15.
+OnCalendar=*-*-* 06:30:00
+RandomizedDelaySec=15m
+Persistent=true
+
+[Install]
+WantedBy=timers.target
