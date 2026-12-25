@@ -4,7 +4,7 @@
 
 Since 2026-12 the jobs run on **freddy** (they ran on oryx until it was wiped).
 Every night freddy archives its own databases, sullivan's and oryx's, then copies the
-archives to S3; on Saturdays it archives the photos and Nextcloud files first.
+archives to S3, and copies the photos, ebooks and audiobooks from sullivan.
 
 | when | unit | what |
 |---|---|---|
@@ -12,8 +12,14 @@ archives to S3; on Saturdays it archives the photos and Nextcloud files first.
 | 04:10 | `backup-sullivan-tier1` | sullivan's, over ssh |
 | 04:50 | `backup-oryx-tier1` | oryx's: Immich, Parlour and Emby, over ssh |
 | 05:45 | `offsite-s3` | uploads `~/backups` to S3 |
-| Sat 22:00 | `archive-tier2` | photos and Immich uploads from sullivan, and Nextcloud files, into `~/backups/tier2` |
+| 06:30 | `copy-media` | photos, Immich uploads, ebooks and audiobooks, over ssh, into `/mnt/1tb` |
 | Sun | `verify-*` | restore rehearsals |
+| off | `archive-tier2` | photos, Immich uploads and Nextcloud files as archives in `~/backups/tier2` |
+
+`archive-tier2` is off since 2026-12-25. It would put about 50 GB on freddy's
+system disk, which had 39 GB free, and it does not check. `install.sh` installs
+it but never enables it. It comes back with S3, on a disk with room.
+**Until then nothing backs up Nextcloud's files**; tier 1 has its database only.
 
 **freddy's own archives sit beside the data they protect until they reach S3.**
 A dead disk takes both, so for freddy the S3 copy is the backup. Its key can
@@ -35,6 +41,49 @@ Until step 3 the unit is skipped, not failed. The archives hold the hosts'
 To restore, use an administrator's credentials: freddy's key cannot download.
 `tier1/` opens at once; `tier2/archives/` needs a Deep Archive retrieval first
 (up to 12 hours, 48 for bulk). `tier2/index/` says which archive to ask for.
+
+## Photos, ebooks and audiobooks
+
+> **`/mnt/1tb/audiobooks`, `/mnt/1tb/ebooks`, `/mnt/1tb/photos` and
+> `/mnt/1tb/media-history` ARE the backup. They look like leftovers from before
+> the library moved to sullivan. Never clean them up.**
+
+| on sullivan | copy on freddy |
+|---|---|
+| `/mnt/media/books/audiobooks` | `/mnt/1tb/audiobooks` |
+| `/mnt/media/ebooks` | `/mnt/1tb/ebooks` |
+| `/mnt/media/photos/originals` | `/mnt/1tb/photos/originals` |
+| `/mnt/media/photos/immich` (phone uploads) | `/mnt/1tb/photos/immich` |
+
+```bash
+./media_copy.py prepare           # once, before the first run
+./media_copy.py run --dry-run     # compare, change nothing
+./media_copy.py verify            # checksums on both sides, and restore a few files
+```
+
+The copies are plain files: to restore, copy them back and give them to
+`actions`. A file that changed or was deleted on sullivan moves to
+`/mnt/1tb/media-history/<time of the run>/` and stays for 90 days.
+
+**freddy pulls**, so sullivan cannot reach its own backup. Some books are
+readable by their owner alone, so sullivan reads them in a throwaway container
+that mounts one folder read-only.
+
+**It stops before changing anything**, in all four folders, when one of them:
+
+- is missing or empty on sullivan;
+- would lose or replace more than 10% of its files (at least 25) in one night;
+- or when `/mnt/1tb` would have less than 50 GB free.
+
+After a clean-up that really was that large, look at what `run --dry-run` says
+and accept it once: `./media_copy.py run --allow-changes audiobooks`.
+
+**`verify`** runs on Sundays. It compares every file's checksum, so it also
+finds a file that went bad on either disk while its size and date stayed the
+same. The nightly run cannot see that.
+
+`prepare` gives freddy's `actions` group access to the folders that only their
+owner could open. It changes no file contents and nothing on sullivan.
 
 ## What exists
 
@@ -63,12 +112,9 @@ Tier 1 is the ~350 MB that costs the most **per byte** to lose. It is explicitly
 | tier | what | size | covered |
 |---|---|---|---|
 | 1 | databases + config + curated metadata + LifeOS uploads | ~350 MB | **yes** |
-| 2 | Nextcloud files, photo originals, Immich uploads | ~158 GB | **no** |
-| 3 | audiobook/ebook library | ~80 GB | no — re-downloadable, that is what shelfmark is for |
-
-Anyone reading a green tick from this job should know tier 2 is still
-single-copy. Say it out loud rather than letting the job look like more than
-it is.
+| 2 | photo originals, Immich uploads | ~46 GB | by `copy-media`, above |
+| 2 | Nextcloud files | ~8 GB without games | **no**, `archive-tier2` is off |
+| 3 | audiobook/ebook library | ~110 GB | by `copy-media`, above |
 
 ## Design decisions worth keeping
 

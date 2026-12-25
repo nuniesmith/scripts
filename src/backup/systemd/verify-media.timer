@@ -1,0 +1,11 @@
+[Unit]
+Description=Weekly test of the photo and book copies
+
+[Timer]
+# Reads about 157 GB on each side, after the other Sunday tests.
+OnCalendar=Sun *-*-* 07:45:00
+RandomizedDelaySec=10m
+Persistent=true
+
+[Install]
+WantedBy=timers.target
