@@ -22,7 +22,10 @@ case "$(hostname -s)" in
 esac
 
 mkdir -p "$DEST"
-install -m 644 "$UNITS"/*.service "$UNITS"/*.timer "$SRC/notify-failure@.service" "$DEST"/
+install -m 644 "$UNITS"/*.service "$UNITS"/*.timer "$DEST"/
+# On its own: freddy's units include it, and GNU install refuses to write the
+# same file twice in one command.
+install -m 644 "$SRC/notify-failure@.service" "$DEST"/
 systemctl --user daemon-reload
 for timer in "$UNITS"/*.timer; do
   name="$(basename "$timer")"
