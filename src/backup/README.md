@@ -19,7 +19,13 @@ archives to S3, and copies the photos, ebooks and audiobooks from sullivan.
 `archive-tier2` is off since 2026-12-25. It would put about 50 GB on freddy's
 system disk, which had 39 GB free, and it does not check. `install.sh` installs
 it but never enables it. It comes back with S3, on a disk with room.
-**Until then nothing backs up Nextcloud's files**; tier 1 has its database only.
+
+sullivan runs one pair of its own (times in UTC):
+
+| when | unit | what |
+|---|---|---|
+| 07:15 | `copy-nextcloud` | Nextcloud's files from freddy, into `~/backups/nextcloud` on sullivan |
+| Sun | `verify-nextcloud` | checksum and restore test |
 
 **freddy's own archives sit beside the data they protect until they reach S3.**
 A dead disk takes both, so for freddy the S3 copy is the backup. Its key can
@@ -65,7 +71,10 @@ The copies are plain files: to restore, copy them back and give them to
 `actions`. A file that changed or was deleted on sullivan moves to
 `/mnt/1tb/media-history/<time of the run>/` and stays for 90 days.
 
-**freddy pulls**, so sullivan cannot reach its own backup. Some books are
+**freddy pulls**, so nothing that sullivan runs by itself writes to its backup.
+That stops accidents, not a break-in: freddy and sullivan can each log in to the
+other as `jordan`, so whoever takes over that user on one of them can reach the
+copy on the other. Only a copy neither can delete, like S3, covers that. Some books are
 readable by their owner alone, so sullivan reads them in a throwaway container
 that mounts one folder read-only.
 
@@ -81,6 +90,26 @@ and accept it once: `./media_copy.py run --allow-changes audiobooks`.
 **`verify`** runs on Sundays. It compares every file's checksum, so it also
 finds a file that went bad on either disk while its size and date stayed the
 same. The nightly run cannot see that.
+
+### Nextcloud's files
+
+The same script and rules, the other way round: sullivan pulls from freddy.
+
+```bash
+./media_copy.py --job nextcloud run --dry-run     # on sullivan, as jordan
+```
+
+The copy is in `~jordan/backups/nextcloud/files`, about 8 GB, and replaced or
+deleted files are in `history` beside it. It is on sullivan's system disk, not
+under `/mnt/media`, because that is the Samba share, and only `jordan` and root
+can read it. Left out: Jordan's `games` folder (102 GB, can be downloaded
+again), and the previews, caches, unfinished uploads and logs.
+
+To restore, copy the files into Nextcloud's data folder on freddy, give them to
+user and group 33, and run `occ files:scan --all`. The database is in freddy's
+tier 1 archive.
+
+### Preparing the copies on freddy
 
 `prepare` gives freddy's `actions` group access to the folders that only their
 owner could open. It changes no file contents and nothing on sullivan.
@@ -113,7 +142,7 @@ Tier 1 is the ~350 MB that costs the most **per byte** to lose. It is explicitly
 |---|---|---|---|
 | 1 | databases + config + curated metadata + LifeOS uploads | ~350 MB | **yes** |
 | 2 | photo originals, Immich uploads | ~46 GB | by `copy-media`, above |
-| 2 | Nextcloud files | ~8 GB without games | **no**, `archive-tier2` is off |
+| 2 | Nextcloud files | ~8 GB without games | by `copy-nextcloud`, above |
 | 3 | audiobook/ebook library | ~110 GB | by `copy-media`, above |
 
 ## Design decisions worth keeping
@@ -253,6 +282,11 @@ is worse than an empty slot, because it stops anyone asking the question.
 systemctl --user list-units --failed       # the health check -- NOT list-timers
 journalctl --user -u backup-freddy-tier1 -n 50
 ```
+
+`install.sh` looks at the host's name: freddy gets the units beside it, sullivan
+those in `systemd/sullivan/`, and any other host none. Each needs the webhook
+file below, and lingering (`sudo loginctl enable-linger jordan`), or its timers
+only run while someone is logged in.
 
 The units are copies in `~/.config/systemd/user`, so a change merged here
 reaches systemd only when `install.sh` runs again.

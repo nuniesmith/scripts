@@ -3,6 +3,9 @@
 #
 # The units are COPIES in ~/.config/systemd/user, not links, so a change merged
 # to this repo reaches systemd only when this runs. Idempotent.
+#
+# Each host gets its own units: sullivan those in sullivan/, freddy the ones
+# beside this script. Any other host gets none.
 set -euo pipefail
 SRC="$(dirname "$(readlink -f "$0")")"
 DEST="$HOME/.config/systemd/user"
@@ -12,10 +15,16 @@ DEST="$HOME/.config/systemd/user"
 # for space. It comes back with S3, on a disk that has room.
 MANUAL=(archive-tier2.timer)
 
+case "$(hostname -s)" in
+  freddy)   UNITS="$SRC" ;;
+  sullivan) UNITS="$SRC/sullivan" ;;
+  *) echo "no backup units for $(hostname -s)" >&2; exit 1 ;;
+esac
+
 mkdir -p "$DEST"
-install -m 644 "$SRC"/*.service "$SRC"/*.timer "$DEST"/
+install -m 644 "$UNITS"/*.service "$UNITS"/*.timer "$SRC/notify-failure@.service" "$DEST"/
 systemctl --user daemon-reload
-for timer in "$SRC"/*.timer; do
+for timer in "$UNITS"/*.timer; do
   name="$(basename "$timer")"
   if [[ " ${MANUAL[*]} " == *" $name "* ]]; then
     echo "$name: left $(systemctl --user is-enabled "$name" 2>/dev/null || true), this script does not enable it"

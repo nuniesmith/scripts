@@ -40,7 +40,7 @@ NAMES = {"audiobooks": ("books/audiobooks", "audiobooks"), "ebooks": ("ebooks", 
 
 
 @unittest.skipUnless(shutil.which("rsync"), "needs rsync")
-class MediaCopyTest(unittest.TestCase):
+class Fakes(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -84,6 +84,8 @@ class MediaCopyTest(unittest.TestCase):
     def history(self):
         return {k.split("/", 1)[1]: v for k, v in self.tree(self.dest / "media-history").items()}
 
+
+class MediaCopyTest(Fakes):
     def assert_stops_unchanged(self, message, *args, **env):
         before = self.tree(self.dest)
         # Something harmless is waiting too, and must not be copied either.
@@ -186,22 +188,100 @@ class MediaCopyTest(unittest.TestCase):
         self.assertEqual(closed.stat().st_mode & 0o070, 0o070)
 
 
+class NextcloudTest(Fakes):
+    def setUp(self):
+        super().setUp()
+        self.data = self.root / "sullivan/mnt/1tb/nextcloud/data"
+        for path in ("jordan/files/documents/tax.pdf", "jordan/files/documents/games/chess.txt",
+                     "jordan/files_versions/a.v1", "joe/files/Photos/p.jpg", ".ncdata",
+                     "appdata_x/avatar/a.png"):
+            self.add(path)
+        for path in ("jordan/files/games/song.chart", "jordan/files_versions/games/song.v1",
+                     "appdata_x/preview/p.jpg", "joe/cache/c", "joe/uploads/part", "nextcloud.log.1"):
+            self.add(path)
+
+    def add(self, path):
+        (self.data / path).parent.mkdir(parents=True, exist_ok=True)
+        (self.data / path).write_text(path)
+
+    def run_job(self, *args, **kw):
+        return self.run_script("--job", "nextcloud", *args, **kw)
+
+    def test_leaves_out_only_games_and_what_nextcloud_makes_again(self):
+        self.run_job("run")
+        self.assertEqual(set(self.tree(self.dest / "files")), {
+            "jordan/files/documents/tax.pdf", "jordan/files/documents/games/chess.txt",
+            "jordan/files_versions/a.v1", "joe/files/Photos/p.jpg", ".ncdata", "appdata_x/avatar/a.png"})
+        self.assertIn("RESTORE TEST PASSED", self.run_job("verify"))
+
+    def test_nobody_else_can_read_the_copy(self):
+        self.dest.chmod(0o755)
+        self.run_job("run")
+        for path in [self.dest, *(self.dest / "files").rglob("*")]:
+            self.assertEqual(path.stat().st_mode & 0o077, 0, path)
+
+    def test_nextcloud_keeps_deleted_files_and_stops_on_an_empty_source(self):
+        self.run_job("run")
+        (self.data / "joe/files/Photos/p.jpg").unlink()
+        self.run_job("run")
+        (kept,) = (self.dest / "history").rglob("p.jpg")
+        self.assertEqual(kept.read_text(), "joe/files/Photos/p.jpg")
+        shutil.rmtree(self.data)
+        self.assertIn("does not exist", self.run_job("run", ok=False))
+        self.data.mkdir()
+        self.assertIn("is EMPTY", self.run_job("run", ok=False))
+        self.assertIn("jordan/files/documents/tax.pdf", self.tree(self.dest / "files"))
+
+    def test_folder_names_belong_to_their_job(self):
+        self.assertIn("not in the nextcloud job", self.run_job("run", "--allow-changes", "photos", ok=False))
+
+    def test_refuses_to_run_on_the_wrong_host(self):
+        env = {k: v for k, v in os.environ.items() if not k.startswith("MEDIA_COPY")}
+        (self.root / "wrong.py").write_text(
+            "import sys, socket; sys.dont_write_bytecode = True\n"
+            f"sys.path.insert(0, {str(SCRIPT.parent)!r}); socket.gethostname = lambda: 'freddy'\n"
+            "import media_copy; sys.argv[1:] = ['--job', 'nextcloud', 'run']; media_copy.main()\n")
+        p = subprocess.run(["python3", self.root / "wrong.py"], capture_output=True, text=True,
+                           env={**env, "HOME": str(self.root)})
+        self.assertIn("runs on sullivan", p.stderr)
+        self.assertFalse((self.root / "backups").exists())
+
+
 class InstallTest(unittest.TestCase):
-    def test_archive_tier2_is_installed_but_never_enabled(self):
+    def install(self, host):
+        """Run install.sh as if on `host`: (exit status, installed units, enabled timers)."""
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "bin").mkdir()
-            for name in ("systemctl", "loginctl"):
+            for name, does in (("systemctl", f'echo "$@" >> {root}/calls'), ("loginctl", "echo yes"),
+                               ("hostname", f"echo {host}")):
                 tool = root / "bin" / name
-                tool.write_text(f'#!/bin/sh\necho "$@" >> {root}/calls\nif [ {name} = loginctl ]; then echo yes; fi\n')
+                tool.write_text(f"#!/bin/sh\n{does}\n")
                 tool.chmod(0o755)
-            subprocess.run(["bash", ROOT / "src/backup/systemd/install.sh"], check=True, capture_output=True,
-                           env={**os.environ, "HOME": tmp, "USER": "test", "PATH": f"{root}/bin:{os.environ['PATH']}"})
-            enabled = [l.split()[-1] for l in (root / "calls").read_text().splitlines() if " enable " in l]
-            self.assertTrue((root / ".config/systemd/user/archive-tier2.timer").exists())
+            p = subprocess.run(["bash", ROOT / "src/backup/systemd/install.sh"], capture_output=True,
+                               env={**os.environ, "HOME": tmp, "USER": "test",
+                                    "PATH": f"{root}/bin:{os.environ['PATH']}"})
+            calls = (root / "calls").read_text().splitlines() if (root / "calls").exists() else []
+            return (p.returncode, {f.name for f in (root / ".config/systemd/user").glob("*")},
+                    {c.split()[-1] for c in calls if " enable " in c})
+
+    def test_freddy_gets_all_its_timers_but_archive_tier2(self):
+        status, units, enabled = self.install("freddy")
         timers = {p.name for p in (ROOT / "src/backup/systemd").glob("*.timer")}
-        self.assertEqual(set(enabled), timers - {"archive-tier2.timer"})
-        self.assertIn("copy-media.timer", enabled)
+        self.assertEqual(status, 0)
+        self.assertIn("archive-tier2.timer", units)
+        self.assertEqual(enabled, timers - {"archive-tier2.timer"})
+        self.assertFalse([u for u in units if "nextcloud" in u])
+
+    def test_sullivan_gets_only_the_nextcloud_copy(self):
+        status, units, enabled = self.install("sullivan")
+        self.assertEqual((status, enabled), (0, {"copy-nextcloud.timer", "verify-nextcloud.timer"}))
+        self.assertEqual(units, enabled | {"copy-nextcloud.service", "verify-nextcloud.service",
+                                           "notify-failure@.service"})
+
+    def test_other_hosts_get_nothing(self):
+        status, units, enabled = self.install("oryx")
+        self.assertEqual((status, units, enabled), (1, set(), set()))
 
 
 if __name__ == "__main__":
