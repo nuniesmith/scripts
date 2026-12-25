@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""Start the containers that Docker could not start because sullivan's share
+was not there yet. Runs once after Docker starts; see README.md.
+
+It waits, for as long as it takes, until the share is mounted and every folder
+a container uses has something in it. Then it starts that container.
+
+Only containers that FAILED to start are touched: Docker keeps the error of a
+failed start, and none after a `docker stop`.
+"""
+
+import json
+import os
+import subprocess
+import sys
+import time
+
+SHARE = os.environ.get("SHARE", "/mnt/sullivan/media")
+# Folders below SHARE that hold nothing on purpose. Any other empty folder
+# means something is wrong: an app that sees one marks its library as deleted.
+MAY_BE_EMPTY = os.environ.get("MAY_BE_EMPTY", "").split()
+NETWORK_FILESYSTEMS = ("cifs", "smb3", "nfs", "nfs4")
+WAIT = 15  # seconds between looks
+WAIT_AFTER_FAILURE = 60
+
+
+def docker(*args):
+    p = subprocess.run(["docker", *args], capture_output=True, text=True)
+    if p.returncode:
+        raise RuntimeError(p.stderr.strip() or f"docker {args[0]} exited {p.returncode}")
+    return p.stdout
+
+
+def below_share(path):
+    return path == SHARE or path.startswith(SHARE + "/")
+
+
+def share_folders(container):
+    """The folders on the share that a container uses, by bind or by volume."""
+    folders = set()
+    for mount in container["Mounts"]:
+        source = mount.get("Source", "")
+        if mount["Type"] == "volume":
+            # freddy's volumes point at the share through their options.
+            volume = json.loads(docker("volume", "inspect", mount["Name"]))[0]
+            source = (volume.get("Options") or {}).get("device", "")
+        if below_share(source):
+            folders.add(source)
+    return folders
+
+
+def failed_containers():
+    """{name: folders} of containers on the share that failed to start."""
+    ids = docker("ps", "-aq", "--filter", "status=exited", "--filter", "status=created").split()
+    found = {}
+    for c in json.loads(docker("inspect", *ids)) if ids else []:
+        if c["State"]["Error"] and c["HostConfig"]["RestartPolicy"]["Name"] in ("always", "unless-stopped"):
+            if folders := share_folders(c):
+                found[c["Name"].lstrip("/")] = folders
+    return found
+
+
+def mounted():
+    """Whether SHARE is the network share, not the automount in front of it."""
+    with open("/proc/self/mountinfo") as f:
+        for line in f:
+            left, _, right = line.partition(" - ")
+            if left.split()[4] == SHARE and right.split()[0] in NETWORK_FILESYSTEMS:
+                return True
+    return False
+
+
+def entries(folder):
+    """How many entries a folder has, or None if it can't be read in time."""
+    # A child process, because a read from a dead share can hang. Reading is
+    # also what makes systemd mount the share.
+    try:
+        p = subprocess.run(["ls", "-A", folder], capture_output=True, timeout=30)
+    except subprocess.TimeoutExpired:
+        return None
+    return None if p.returncode else len(p.stdout.splitlines())
+
+
+def problem(folders):
+    """Why containers using these folders must not start yet, or None."""
+    for folder in [SHARE, *sorted(folders)]:
+        n = entries(folder)
+        if n is None:
+            return f"{folder} can't be read"
+        if n == 0 and os.path.relpath(folder, SHARE) not in MAY_BE_EMPTY:
+            return f"{folder} is empty"
+    return None if mounted() else f"{SHARE} is not a mounted network share"
+
+
+def main():
+    said = {}
+    started = 0
+    while True:
+        try:
+            waiting = failed_containers()
+        except RuntimeError as e:
+            print(f"docker: {e}")
+            time.sleep(WAIT_AFTER_FAILURE)
+            continue
+        if not waiting:
+            break
+        pause = WAIT
+        for name, folders in sorted(waiting.items()):
+            reason = problem(folders)
+            if reason is None:
+                try:
+                    docker("start", name)
+                    print(f"{name}: started")
+                    started += 1
+                    continue
+                except RuntimeError as e:
+                    reason, pause = str(e), WAIT_AFTER_FAILURE
+            if said.get(name) != reason:  # say it once, not every 15 seconds
+                print(f"{name}: waiting, {reason}")
+                said[name] = reason
+        time.sleep(pause)
+    print(f"done: {started} container(s) started, none left waiting for {SHARE}")
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(line_buffering=True)
+    main()

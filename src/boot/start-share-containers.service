@@ -1,0 +1,20 @@
+[Unit]
+Description=Start containers that were waiting for sullivan's share
+Documentation=https://github.com/nuniesmith/scripts/blob/main/src/boot/README.md
+After=docker.service
+# When Docker restarts, look again.
+PartOf=docker.service
+
+[Service]
+# exec, not oneshot: the boot must not wait for sullivan.
+Type=exec
+RemainAfterExit=yes
+Environment=SHARE=/mnt/sullivan/media
+# edu holds nothing yet, and Emby and Parlour both mount it.
+Environment=MAY_BE_EMPTY=edu
+ExecStart=/usr/local/sbin/start-share-containers
+Restart=on-failure
+RestartSec=60
+
+[Install]
+WantedBy=docker.service
