@@ -258,6 +258,9 @@ class InstallTest(unittest.TestCase):
                 tool = root / "bin" / name
                 tool.write_text(f"#!/bin/sh\n{does}\n")
                 tool.chmod(0o755)
+            # Ubuntu's own install is less strict than GNU's, so use GNU's if it is there.
+            if gnu := shutil.which("gnuinstall"):
+                (root / "bin/install").symlink_to(gnu)
             p = subprocess.run(["bash", ROOT / "src/backup/systemd/install.sh"], capture_output=True,
                                env={**os.environ, "HOME": tmp, "USER": "test",
                                     "PATH": f"{root}/bin:{os.environ['PATH']}"})
